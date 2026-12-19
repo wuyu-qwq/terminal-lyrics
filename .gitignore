@@ -1,7 +1,9 @@
 /music
+*.mp3
 
 lyrics.exe
 lite.exe
+/build
 
 *~
 *.ttml
