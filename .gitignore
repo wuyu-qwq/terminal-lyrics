@@ -4,6 +4,11 @@
 lyrics.exe
 lite.exe
 /build
+/CMakeFiles/
+/CMakeCache.txt
+/cmake_install.cmake
+/_deps/
+/terminal-lyrics.exe
 
 *~
 *.ttml

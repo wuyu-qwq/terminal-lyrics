@@ -15,6 +15,7 @@ extern "C" {
 #include <string>
 #include <algorithm>
 #include <cmath>
+#include <atomic>
 
 #include "tinyxml2/tinyxml2.h"
 #include "getStringWidthInTerminal.hpp"
@@ -51,10 +52,14 @@ struct Para {
 void outLyrics(std::vector<Para>& lyrics, unsigned short idx) {
 	std::string p;
 	for (unsigned short s=idx; s<idx+DSPLINES; ++s) {
+        if (s >= lyrics.size()) {
+            p += "\033[K\n";
+            continue;
+        }
         if (lyrics[s].paraPos) p.append(width-lyrics[s].length, ' ');
         if (!lyrics[s].status) p += FINCOLOR + lyrics[s].text + COLOREND;
         else if (lyrics[s].status == 1) p += NORCOLOR + lyrics[s].text + COLOREND;
-        else if (s < lyrics.size())
+        else
             for (CharInfo& iter : lyrics[s].characters)
                 p += iter.color + iter.character + COLOREND;
 		p += "\033[K\n";
@@ -151,11 +156,7 @@ unsigned int getTime() {
 #endif
 }
 
-int launch(std::filesystem::path filepath) {
-    std::vector<Para> lyrics;
-    unsigned short topParaIdx = 0;
-    unsigned short curIndex   = 0;
-
+int parseLyrics(std::filesystem::path filepath, std::vector<Para>& lyrics) {
 	// 读取文件内容
     std::ifstream file(filepath, std::ios::binary);
     file.seekg(0, std::ios::end);
@@ -241,6 +242,14 @@ int launch(std::filesystem::path filepath) {
         width = iter.length;
     width += 5;
 
+    return 0;
+}
+
+int playLyrics(std::vector<Para>& lyrics, const std::atomic<unsigned int>* playbackPosition = nullptr) {
+    if (lyrics.empty()) return 0;
+
+    unsigned short topParaIdx = 0;
+    unsigned short curIndex   = 0;
     std::cout << "\033[?25l";
 
     const unsigned int startTime = getTime();
@@ -252,10 +261,20 @@ int launch(std::filesystem::path filepath) {
     if (!lyrics.empty() && !lyrics.back().characters.empty()) 
         finalTime = lyrics.back().characters.back().endTime;
 
-	while ((now = getTime() - startTime) <= finalTime + 1000) {
+	while (true) {
+        now = playbackPosition
+            ? playbackPosition->load()
+            : getTime() - startTime;
+        if (now > finalTime + 1000) break;
+
+        curIndex = 0;
+        for (unsigned short s = 0; s < lyrics.size(); ++s) {
+            if (lyrics[s].characters.empty() || now < lyrics[s].characters.front().startTime) break;
+            curIndex = s;
+        }
+
 		for (unsigned short s=topParaIdx; s<topParaIdx+DSPLINES; ++s) {
             if (s >= lyrics.size()) break;
-            if (!lyrics[s].status) continue;
             if (now > lyrics[s].endTime) {
                 lyrics[s].status = 0;
                 continue;
@@ -271,10 +290,12 @@ int launch(std::filesystem::path filepath) {
 			}
 		}
 
-		if (curIndex-topParaIdx > ROLLINES && topParaIdx+DSPLINES < lyrics.size()) {
+        if (curIndex < topParaIdx) {
+            topParaIdx = curIndex;
+        } else if (curIndex-topParaIdx > ROLLINES && topParaIdx+DSPLINES < lyrics.size()) {
 			topParaIdx = curIndex - ROLLINES;
-			outLyrics(lyrics, topParaIdx);
-		} else outLyrics(lyrics, topParaIdx);
+        }
+        outLyrics(lyrics, topParaIdx);
         #if defined (_WIN32)
             Sleep(FLUSH_INTERVAL);
         #elif defined (__linux__)
@@ -286,4 +307,11 @@ int launch(std::filesystem::path filepath) {
     std::cout << "\033[?25h";
 
     return 0;
+}
+
+int launch(std::filesystem::path filepath) {
+    std::vector<Para> lyrics;
+    int result = parseLyrics(filepath, lyrics);
+    if (result != 0) return result;
+    return playLyrics(lyrics);
 }

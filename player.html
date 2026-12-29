@@ -28,7 +28,16 @@
             alert("文件选择完成，按播放键同步播放歌词");
         });
 
-        player.addEventListener("play", () => ws.send("play"));
+        const sendPosition = () => {
+            if (ws.readyState === WebSocket.OPEN)
+                ws.send(`position:${Math.round(player.currentTime * 1000)}`);
+        };
+        player.addEventListener("play", () => {
+            ws.send("play");
+            sendPosition();
+        });
+        player.addEventListener("timeupdate", sendPosition);
+        player.addEventListener("seeked", sendPosition);
 
         ws.onopen = () => { status.innerText = "连接状态：已连接"; };
 
